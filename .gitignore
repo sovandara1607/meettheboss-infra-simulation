@@ -1,0 +1,14 @@
+.lab/
+.env
+node_modules/
+.next/
+out/
+__pycache__/
+results/
+*.log
+.DS_Store
+dist/
+
+.ruff_cache/
+meettheboss-lab.zip
+*.tsbuildinfo

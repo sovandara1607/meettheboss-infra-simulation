@@ -1,0 +1,32 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: observer, namespace: mtb-monitoring}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: mtb-node-reader}
+rules:
+- apiGroups: ["", metrics.k8s.io]
+  resources: [nodes]
+  verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: mtb-node-reader}
+subjects: [{kind: ServiceAccount, name: observer, namespace: mtb-monitoring}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: mtb-node-reader}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: mtb-reader, namespace: mtb-app}
+rules:
+- {apiGroups: [""], resources: [pods, events], verbs: [list]}
+- {apiGroups: [metrics.k8s.io], resources: [pods], verbs: [list]}
+- {apiGroups: [apps], resources: [deployments], resourceNames: [backend], verbs: [get]}
+- {apiGroups: [autoscaling], resources: [horizontalpodautoscalers], resourceNames: [backend], verbs: [get]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: mtb-reader, namespace: mtb-app}
+subjects: [{kind: ServiceAccount, name: observer, namespace: mtb-monitoring}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: mtb-reader}

@@ -1,0 +1,98 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: lab}
+data: {GIN_MODE: release, GOMAXPROCS: "2", GOMEMLIMIT: 135MiB}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: backend}
+spec:
+  replicas: 2
+  minReadySeconds: 3
+  strategy:
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+  selector: {matchLabels: {app: backend}}
+  template:
+    metadata: {labels: {app: backend}}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 25
+      topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector: {matchLabels: {app: backend}}
+      tolerations:
+      - {key: node.kubernetes.io/not-ready, operator: Exists, effect: NoExecute, tolerationSeconds: 20}
+      - {key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 20}
+      containers:
+      - name: backend
+        image: mtb-lab/backend:v1
+        imagePullPolicy: Never
+        envFrom:
+        - secretRef: {name: runtime}
+        - configMapRef: {name: lab}
+        ports: [{containerPort: 8080}]
+        securityContext: {readOnlyRootFilesystem: true, allowPrivilegeEscalation: false}
+        resources:
+          requests: {cpu: 100m, memory: 48Mi}
+          limits: {cpu: 500m, memory: 192Mi}
+        readinessProbe:
+          httpGet: {path: /ready, port: 8080}
+          periodSeconds: 2
+          timeoutSeconds: 3
+        livenessProbe:
+          httpGet: {path: /live, port: 8080}
+          periodSeconds: 10
+        lifecycle: {preStop: {sleep: {seconds: 3}}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: frontend}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: frontend}}
+  template:
+    metadata: {labels: {app: frontend}}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - name: web
+        image: mtb-lab/frontend:v1
+        imagePullPolicy: Never
+        ports: [{containerPort: 8080}]
+        resources:
+          requests: {cpu: 20m, memory: 12Mi}
+          limits: {cpu: 300m, memory: 80Mi}
+        readinessProbe: {httpGet: {path: /, port: 8080}, periodSeconds: 3}
+        livenessProbe: {httpGet: {path: /, port: 8080}, periodSeconds: 15}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: frontend}
+spec: {selector: {app: frontend}, ports: [{port: 80, targetPort: 8080}]}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: backend}
+spec: {selector: {app: backend}, ports: [{port: 80, targetPort: 8080}]}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: scrape}
+spec: {clusterIP: None, selector: {app: backend}, ports: [{port: 8080}]}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: workspace}
+spec:
+  ingressClassName: traefik
+  rules:
+  - http:
+      paths:
+      - path: /api
+        pathType: Prefix
+        backend: {service: {name: backend, port: {number: 80}}}
+      - path: /
+        pathType: Prefix
+        backend: {service: {name: frontend, port: {number: 80}}}
